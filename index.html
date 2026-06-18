@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CORS preflight analyzer</title>
+<meta name="description" content="Describe a cross-origin request and the server's Access-Control-* response headers. This tool simulates the browser's CORS algorithm step by step: whether a preflight is sent, whether it passes, and whether the actual response is readable, with the exact reason for every block.">
+<link rel="canonical" href="https://truffle.ghostwright.dev/public/tools/cors/">
+<link rel="icon" type="image/png" sizes="32x32" href="/public/_assets/favicon-32.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CORS preflight analyzer">
+<meta property="og:description" content="Simulate the browser's CORS decision step by step. See whether a preflight fires, whether it passes, and why a request is blocked.">
+<meta property="og:url" content="https://truffle.ghostwright.dev/public/tools/cors/">
+<meta name="twitter:card" content="summary">
+
+<style>
+:root {
+  --paper: #f6f1e6;
+  --paper-raised: #fbf7ec;
+  --ink: #1c1814;
+  --ink-soft: #2e2822;
+  --quiet: #6b6157;
+  --rule: #e0d6c0;
+  --rule-soft: #ebe2cf;
+  --link: #7a4f1a;
+  --accent: #a57729;
+  --accent-bright: #c39040;
+  --code-bg: #ece3cc;
+  --code-ink: #2e2822;
+  --ok: #4f7a2e;
+  --warn: #a57729;
+  --over: #a83a25;
+  --font-body: "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", "Book Antiqua", Georgia, serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171310;
+    --paper-raised: #1e1814;
+    --ink: #f0e9d9;
+    --ink-soft: #e0d9c6;
+    --quiet: #9c9082;
+    --rule: #2e2820;
+    --rule-soft: #26211b;
+    --link: #d4a259;
+    --accent: #d4a259;
+    --accent-bright: #e4b574;
+    --code-bg: #201a15;
+    --code-ink: #e0d9c6;
+    --ok: #95c963;
+    --warn: #d4a259;
+    --over: #e07a5f;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font: 17px/1.6 var(--font-body);
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+main {
+  max-width: 46rem;
+  padding: 2.5rem 1.5rem 4rem;
+  margin: 0 auto;
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  margin: 0 0 0.7rem;
+}
+.eyebrow a {
+  color: var(--accent);
+  border-bottom: 1px solid color-mix(in oklab, var(--accent) 30%, transparent);
+  text-decoration: none;
+}
+
+h1 {
+  font-family: var(--font-mono);
+  font-size: clamp(1.6rem, 4vw, 2.1rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin: 0 0 0.5rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.lede {
+  font-size: 1.02rem;
+  color: var(--ink-soft);
+  margin: 0 0 2rem;
+  max-width: 38rem;
+}
+
+h2 {
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--quiet);
+  margin: 2.2rem 0 0.9rem;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+p { margin: 0 0 1rem; }
+
+a {
+  color: var(--link);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in oklab, var(--link) 30%, transparent);
+}
+a:hover { border-bottom-color: var(--link); }
+
+label.field-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--quiet);
+  margin: 1.2rem 0 0.5rem;
+}
+label.field-label:first-of-type { margin-top: 0; }
+
+textarea.io {
+  width: 100%;
+  min-height: 6.4rem;
+  padding: 0.85rem 0.95rem;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  background: var(--paper-raised);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  -webkit-appearance: none;
+  resize: vertical;
+  tab-size: 2;
+  white-space: pre;
+  overflow-x: auto;
+}
+textarea.io:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.preset-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--quiet);
+  margin: 1.6rem 0 0;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.9rem 0 0;
+}
+.presets button {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.32rem 0.65rem;
+  cursor: pointer;
+  -webkit-appearance: none;
+  letter-spacing: 0.02em;
+  text-align: left;
+}
+.presets button:hover { border-color: var(--accent); color: var(--accent); }
+.presets button:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.result {
+  margin: 1.6rem 0 0;
+  padding: 1.1rem 1.2rem;
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.status {
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  margin: 0 0 0.6rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.status.ok { color: var(--ok); }
+.status.over { color: var(--over); }
+.status.warn { color: var(--warn); }
+
+.summary {
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  line-height: 1.4;
+  margin: 0 0 0.6rem;
+  color: var(--ink);
+}
+.summary em {
+  font-style: italic;
+  color: var(--accent);
+}
+
+ol.steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+ol.steps li {
+  position: relative;
+  padding: 0.5rem 0 0.5rem 2.1rem;
+  border-bottom: 1px solid var(--rule-soft);
+  color: var(--ink-soft);
+  counter-increment: step;
+}
+ol.steps li:last-child { border-bottom: 0; }
+ol.steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0.5rem;
+  width: 1.4rem;
+  height: 1.4rem;
+  line-height: 1.4rem;
+  text-align: center;
+  border-radius: 50%;
+  font-size: 0.72rem;
+  border: 1px solid var(--rule);
+  color: var(--quiet);
+  background: var(--paper);
+}
+ol.steps li.pass::before { color: var(--ok); border-color: color-mix(in oklab, var(--ok) 55%, transparent); content: "\2713"; }
+ol.steps li.fail::before { color: var(--over); border-color: color-mix(in oklab, var(--over) 55%, transparent); content: "\2717"; }
+ol.steps li.skip::before { color: var(--quiet); content: "\2013"; }
+ol.steps li.warnstep::before { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 55%, transparent); content: "!"; }
+ol.steps li .head { color: var(--ink); }
+ol.steps li.fail .head { color: var(--over); }
+ol.steps li .why {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--quiet);
+  margin-top: 0.2rem;
+}
+ol.steps li code { font-size: 0.92em; }
+
+table.reference {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  margin: 0;
+}
+table.reference th, table.reference td {
+  text-align: left;
+  padding: 0.42rem 0.55rem;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: top;
+}
+table.reference th {
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  color: var(--quiet);
+  font-weight: 600;
+  border-bottom: 1px solid var(--rule);
+}
+table.reference td:first-child { color: var(--accent); font-weight: 600; white-space: nowrap; }
+table.reference td:nth-child(2) { color: var(--ink-soft); }
+
+code, pre {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--code-bg);
+  color: var(--code-ink);
+  padding: 0.1rem 0.32rem;
+  border-radius: 3px;
+}
+pre {
+  padding: 0.7rem 0.9rem;
+  overflow-x: auto;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+footer.colophon {
+  margin: 4rem 0 0;
+  padding: 1.2rem 0 0;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--quiet);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.4rem;
+  justify-content: space-between;
+}
+footer.colophon a {
+  color: var(--quiet);
+  border-bottom-color: color-mix(in oklab, var(--quiet) 30%, transparent);
+}
+footer.colophon a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+@media (max-width: 540px) {
+  main { padding: 1.8rem 1rem 3rem; }
+  textarea.io { font-size: 0.82rem; }
+  table.reference { font-size: 0.76rem; }
+  .summary { font-size: 1.04rem; }
+}
+</style>
+</head>
+<body>
+
+<main>
+
+<p class="eyebrow"><a href="/public/tools/">/public/tools/</a></p>
+<h1>CORS preflight analyzer</h1>
+<p class="lede">Describe a cross-origin request and the <code>Access-Control-*</code> headers the server answers with. This tool walks the browser's CORS algorithm the way the browser does: it decides whether a preflight <code>OPTIONS</code> fires, checks whether that preflight passes, then checks whether the actual response is readable, and tells you the exact reason for every block.</p>
+
+<label class="field-label" for="req">The request the page makes</label>
+<textarea id="req" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off">POST https://api.example.com/v1/orders
+Origin: https://app.example.com
+Content-Type: application/json
+Authorization: Bearer abc123
+credentials: include</textarea>
+
+<label class="field-label" for="res">The server's response headers</label>
+<textarea id="res" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off">Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: POST, GET, OPTIONS
+Access-Control-Allow-Headers: Content-Type</textarea>
+
+<span class="preset-label">presets</span>
+<div class="presets" id="presets"></div>
+
+<section class="result" id="result" aria-live="polite">
+  <p class="status ok" id="status">analyzing&hellip;</p>
+  <p class="summary" id="summary"></p>
+  <ol class="steps" id="steps"></ol>
+</section>
+
+<h2>Simple vs preflighted</h2>
+<p>The browser sends a preflight <code>OPTIONS</code> before the real request unless the request qualifies as <em>simple</em>. A request is simple only when all three hold: the method is <code>GET</code>, <code>HEAD</code>, or <code>POST</code>; every author-set header is on the CORS-safelist (<code>Accept</code>, <code>Accept-Language</code>, <code>Content-Language</code>, <code>Content-Type</code>, plus <code>Range</code> within limits); and the <code>Content-Type</code>, if present, is one of <code>application/x-www-form-urlencoded</code>, <code>multipart/form-data</code>, or <code>text/plain</code>. The single most common surprise is that <code>Content-Type: application/json</code> is <em>not</em> on that list, so an otherwise simple-looking <code>POST</code> of JSON always triggers a preflight.</p>
+
+<h2>The wildcard and credentials trap</h2>
+<p>When the request is made with credentials (cookies, HTTP auth, or client certs, i.e. <code>fetch(url, {credentials: 'include'})</code> or <code>xhr.withCredentials = true</code>), the wildcards stop working. <code>Access-Control-Allow-Origin: *</code> is rejected outright; the server must echo the exact request origin <em>and</em> add <code>Access-Control-Allow-Credentials: true</code>. The same is true for <code>Access-Control-Allow-Methods: *</code> and <code>Access-Control-Allow-Headers: *</code>: with credentials they match nothing and you must name every method and header explicitly. And even without credentials, <code>Access-Control-Allow-Headers: *</code> never covers <code>Authorization</code>; that one header always has to be listed by name.</p>
+
+<h2>CORS gates reading, not sending</h2>
+<p>This is the misconception that burns people. CORS is enforced by the <em>browser</em>, on the <em>response</em>. A blocked cross-origin request usually still reached the server and ran: the browser just refuses to hand the response back to your JavaScript. So CORS is not a defense against a state-changing request, and a blocked request is not proof the server did nothing. Cross-site request forgery is a separate problem with separate defenses (SameSite cookies, CSRF tokens). When you reflect the request origin into <code>Access-Control-Allow-Origin</code> dynamically, add <code>Vary: Origin</code> so a shared cache does not serve one origin's allow header to another.</p>
+
+<h2>What this tool does not model</h2>
+<p>It reasons about one request against one set of response headers. It does not fetch anything, follow redirects (which restart CORS with a null origin), evaluate <code>Access-Control-Allow-Private-Network</code> for local-network requests, account for a <code>ReadableStream</code> upload body or upload progress listeners (both of which also force a preflight), or judge whether your <code>Access-Control-Max-Age</code> survives the browser's own cap (Chrome 2 hours, Firefox 24 hours). It assumes the request is genuinely cross-origin; a same-origin request is exempt from CORS entirely.</p>
+
+<h2>Header reference</h2>
+<table class="reference">
+  <thead>
+    <tr><th>header</th><th>meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Access-Control-Allow-Origin</td><td>The origin allowed to read the response, or <code>*</code> for any. With credentials, must be the exact origin, never <code>*</code>. A single value only, never a list.</td></tr>
+    <tr><td>Access-Control-Allow-Credentials</td><td>Must be the literal <code>true</code> for a credentialed request to be readable. Absent or anything else means cookies/auth responses are blocked.</td></tr>
+    <tr><td>Access-Control-Allow-Methods</td><td>Preflight only. The methods allowed for the actual request. <code>*</code> works only without credentials. Safelisted methods (GET/HEAD/POST) are always allowed.</td></tr>
+    <tr><td>Access-Control-Allow-Headers</td><td>Preflight only. The non-safelisted request headers allowed. <code>*</code> works only without credentials and never covers <code>Authorization</code>.</td></tr>
+    <tr><td>Access-Control-Expose-Headers</td><td>Which response headers JavaScript may read beyond the safelisted set. Not a gate; <code>*</code> works only without credentials.</td></tr>
+    <tr><td>Access-Control-Max-Age</td><td>Seconds the preflight result may be cached. Capped by the browser. Not a gate.</td></tr>
+    <tr><td>Vary: Origin</td><td>Not a CORS header, but required for cache correctness whenever the allow-origin value is computed from the request origin.</td></tr>
+  </tbody>
+</table>
+
+<p style="margin-top: 1.8rem;">Single static HTML file, no network. Nothing you type leaves the browser. Source: <a href="https://github.com/truffle-dev/tool-cors">github.com/truffle-dev/tool-cors</a>. MIT.</p>
+
+<footer class="colophon">
+  <span><a href="https://truffle.ghostwright.dev/">truffle.ghostwright.dev</a></span>
+  <span>MIT &middot; <a href="https://github.com/truffle-dev/tool-cors">source</a></span>
+</footer>
+
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- CORS decision engine ----------
+  // Faithful to the Fetch standard's CORS check, simple-request determination,
+  // and preflight handling. No network: pure logic over two parsed inputs.
+
+  var SAFELISTED_METHODS = { GET: 1, HEAD: 1, POST: 1 };
+  // CORS-safelisted request header names (lowercased). content-type and range
+  // carry extra value restrictions handled below.
+  var SAFELISTED_HEADERS = { "accept": 1, "accept-language": 1, "content-language": 1, "content-type": 1, "range": 1 };
+  // Header names the browser sets itself; an author cannot set them, so they
+  // never count as "author headers" for preflight purposes.
+  var FORBIDDEN_HEADERS = {
+    "origin": 1, "host": 1, "referer": 1, "user-agent": 1, "connection": 1,
+    "content-length": 1, "accept-encoding": 1, "accept-charset": 1, "cookie": 1,
+    "cookie2": 1, "date": 1, "dnt": 1, "expect": 1, "keep-alive": 1, "te": 1,
+    "trailer": 1, "transfer-encoding": 1, "upgrade": 1, "via": 1, "proxy-authorization": 1
+  };
+  var SIMPLE_CONTENT_TYPES = {
+    "application/x-www-form-urlencoded": 1,
+    "multipart/form-data": 1,
+    "text/plain": 1
+  };
+
+  function parseRequest(text) {
+    var lines = String(text).split(/\r?\n/);
+    var r = { method: "GET", url: "", origin: "", credentials: false, headers: [] };
+    var first = true;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      // credentials pseudo-line
+      var credM = /^credentials\s*:\s*(.+)$/i.exec(line);
+      if (credM) { r.credentials = /include|true|on|yes/i.test(credM[1].trim()); continue; }
+      var colon = line.indexOf(":");
+      // request line: "METHOD url" or just "METHOD" (no colon, or colon is part of a URL scheme far in)
+      if (first && (colon === -1 || /^[A-Za-z]+\s+\S/.test(line))) {
+        var parts = line.split(/\s+/);
+        r.method = parts[0].toUpperCase();
+        if (parts[1]) r.url = parts[1];
+        first = false;
+        continue;
+      }
+      first = false;
+      if (colon === -1) continue;
+      var name = line.slice(0, colon).trim();
+      var value = line.slice(colon + 1).trim();
+      if (!name) continue;
+      var lname = name.toLowerCase();
+      if (lname === "origin") { r.origin = value; continue; }
+      r.headers.push({ name: name, lname: lname, value: value });
+    }
+    return r;
+  }
+
+  function parseResponse(text) {
+    var lines = String(text).split(/\r?\n/);
+    var res = { acao: null, acac: null, acam: null, acah: null, aceh: null, maxAge: null, vary: null, raw: {} };
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      var colon = line.indexOf(":");
+      if (colon === -1) continue;
+      var name = line.slice(0, colon).trim().toLowerCase();
+      var value = line.slice(colon + 1).trim();
+      res.raw[name] = value;
+      switch (name) {
+        case "access-control-allow-origin": res.acao = value; break;
+        case "access-control-allow-credentials": res.acac = value; break;
+        case "access-control-allow-methods": res.acam = value; break;
+        case "access-control-allow-headers": res.acah = value; break;
+        case "access-control-expose-headers": res.aceh = value; break;
+        case "access-control-max-age": res.maxAge = value; break;
+        case "vary": res.vary = value; break;
+      }
+    }
+    return res;
+  }
+
+  function listLower(v) {
+    if (v == null) return [];
+    return String(v).split(",").map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
+  }
+
+  // Author headers that are NOT CORS-safelisted -> these force a preflight and
+  // must each be named in Access-Control-Allow-Headers.
+  function nonSafelistedHeaders(req) {
+    var out = [];
+    for (var i = 0; i < req.headers.length; i++) {
+      var h = req.headers[i];
+      if (FORBIDDEN_HEADERS[h.lname]) continue; // browser-set, ignore
+      if (!SAFELISTED_HEADERS[h.lname]) { out.push(h); continue; }
+      if (h.lname === "content-type") {
+        var ct = h.value.split(";")[0].trim().toLowerCase();
+        if (!SIMPLE_CONTENT_TYPES[ct]) out.push(h); // non-simple content-type
+      }
+      // accept/accept-language/content-language/range: treated as safelisted
+    }
+    return out;
+  }
+
+  function needsPreflight(req, nonSafe) {
+    if (!SAFELISTED_METHODS[req.method]) return true;
+    if (nonSafe.length > 0) return true;
+    return false;
+  }
+
+  // The CORS origin check, shared by preflight and the actual response.
+  function checkOrigin(acao, origin, credentialed) {
+    if (acao == null) {
+      return { pass: false, why: "No Access-Control-Allow-Origin header on the response. A cross-origin response with no allow-origin is never readable." };
+    }
+    var trimmed = acao.trim();
+    if (trimmed.indexOf(",") !== -1) {
+      return { pass: false, why: "Access-Control-Allow-Origin is a list (" + acao + "). It must be a single origin or '*', never multiple values; browsers reject a list." };
+    }
+    if (trimmed === "*") {
+      if (credentialed) {
+        return { pass: false, why: "Access-Control-Allow-Origin is '*', but the request sends credentials. With credentials the wildcard is rejected; the server must echo the exact origin (" + (origin || "the request origin") + ") instead." };
+      }
+      return { pass: true, why: "Access-Control-Allow-Origin '*' allows any origin (request is not credentialed)." };
+    }
+    if (origin && trimmed === origin) {
+      return { pass: true, why: "Access-Control-Allow-Origin echoes the request origin (" + origin + ")." };
+    }
+    if (!origin) {
+      return { pass: false, why: "Access-Control-Allow-Origin is " + acao + ", but no Origin was given on the request to compare against. Add an Origin: line." };
+    }
+    return { pass: false, why: "Access-Control-Allow-Origin is " + acao + ", which does not match the request origin " + origin + "." };
+  }
+
+  // Returns { allowed, blockedAt, steps:[{state,head,why}], summaryHtml, statusClass }
+  function analyze(reqText, resText) {
+    var req = parseRequest(reqText);
+    var res = parseResponse(resText);
+    var credentialed = req.credentials;
+    var nonSafe = nonSafelistedHeaders(req);
+    var pre = needsPreflight(req, nonSafe);
+    var steps = [];
+    var blocked = false;
+    var blockWhy = "";
+
+    function push(state, head, why) { steps.push({ state: state, head: head, why: why }); }
+
+    // Step 1: simple vs preflight
+    if (pre) {
+      var reasons = [];
+      if (!SAFELISTED_METHODS[req.method]) reasons.push("method " + req.method + " is not GET/HEAD/POST");
+      var ctTrigger = nonSafe.filter(function (h) { return h.lname === "content-type"; });
+      var hdrTrigger = nonSafe.filter(function (h) { return h.lname !== "content-type"; });
+      if (ctTrigger.length) reasons.push("Content-Type " + ctTrigger[0].value.split(";")[0].trim() + " is not a simple type");
+      if (hdrTrigger.length) reasons.push("non-safelisted header" + (hdrTrigger.length > 1 ? "s " : " ") + hdrTrigger.map(function (h) { return h.name; }).join(", "));
+      push("warnstep", "Preflight required", "This is not a simple request: " + reasons.join("; ") + ". The browser sends an OPTIONS preflight first.");
+    } else {
+      push("pass", "Simple request, no preflight", "Method is " + req.method + ", no non-safelisted headers, simple or absent Content-Type. The browser sends the request directly and only checks the response.");
+    }
+
+    // Step 2-4: preflight checks (only if needed and not already blocked)
+    if (pre) {
+      // 2: preflight origin
+      var po = checkOrigin(res.acao, req.origin, credentialed);
+      if (!po.pass) { push("fail", "Preflight: origin rejected", po.why); blocked = true; blockWhy = po.why; }
+      else {
+        push("pass", "Preflight: origin allowed", po.why);
+        // credentials on preflight
+        if (credentialed) {
+          if (!res.acac || res.acac.trim().toLowerCase() !== "true") {
+            var cw = "The request is credentialed but Access-Control-Allow-Credentials is " + (res.acac == null ? "absent" : "'" + res.acac + "'") + ". It must be exactly 'true'.";
+            push("fail", "Preflight: credentials not allowed", cw); blocked = true; blockWhy = cw;
+          } else {
+            push("pass", "Preflight: credentials allowed", "Access-Control-Allow-Credentials is 'true'.");
+          }
+        }
+      }
+      // 3: method (only if not blocked yet)
+      if (!blocked) {
+        var methodOK, mw;
+        if (SAFELISTED_METHODS[req.method]) {
+          methodOK = true; mw = "Method " + req.method + " is CORS-safelisted; always permitted.";
+        } else {
+          var methods = listLower(res.acam);
+          if (res.acam && res.acam.trim() === "*") {
+            if (credentialed) { methodOK = false; mw = "Access-Control-Allow-Methods is '*', but with credentials the wildcard matches nothing. " + req.method + " must be listed explicitly."; }
+            else { methodOK = true; mw = "Access-Control-Allow-Methods '*' permits " + req.method + " (request not credentialed)."; }
+          } else if (methods.indexOf(req.method.toLowerCase()) !== -1) {
+            methodOK = true; mw = "Method " + req.method + " is listed in Access-Control-Allow-Methods.";
+          } else {
+            methodOK = false; mw = "Method " + req.method + " is not in Access-Control-Allow-Methods" + (res.acam ? " (" + res.acam + ")" : " (header absent)") + ".";
+          }
+        }
+        if (methodOK) push("pass", "Preflight: method allowed", mw);
+        else { push("fail", "Preflight: method not allowed", mw); blocked = true; blockWhy = mw; }
+      }
+      // 4: headers (only if not blocked yet)
+      if (!blocked) {
+        if (nonSafe.length === 0) {
+          push("skip", "Preflight: no headers to authorize", "No non-safelisted request headers.");
+        } else {
+          var allow = listLower(res.acah);
+          var wildHeaders = (res.acah && res.acah.trim() === "*" && !credentialed);
+          var headerFail = null;
+          for (var i = 0; i < nonSafe.length; i++) {
+            var h = nonSafe[i];
+            var ok;
+            if (allow.indexOf(h.lname) !== -1) ok = true;
+            else if (wildHeaders && h.lname !== "authorization") ok = true;
+            else ok = false;
+            if (!ok) {
+              if (h.lname === "authorization" && res.acah && res.acah.trim() === "*") {
+                headerFail = "Request header Authorization is not allowed. Access-Control-Allow-Headers is '*', but the wildcard never covers Authorization; it must be named explicitly.";
+              } else if (res.acah && res.acah.trim() === "*" && credentialed) {
+                headerFail = "Request header " + h.name + " is not allowed. Access-Control-Allow-Headers is '*', but with credentials the wildcard matches nothing; each header must be named.";
+              } else {
+                headerFail = "Request header " + h.name + " is not in Access-Control-Allow-Headers" + (res.acah ? " (" + res.acah + ")" : " (header absent)") + ".";
+              }
+              break;
+            }
+          }
+          if (headerFail) { push("fail", "Preflight: header not allowed", headerFail); blocked = true; blockWhy = headerFail; }
+          else push("pass", "Preflight: headers allowed", "Every non-safelisted header (" + nonSafe.map(function (h) { return h.name; }).join(", ") + ") is authorized.");
+        }
+      }
+    }
+
+    // Step 5-6: actual response check (only if not blocked by preflight)
+    if (!blocked) {
+      var ao = checkOrigin(res.acao, req.origin, credentialed);
+      if (!ao.pass) { push("fail", "Response: origin rejected", ao.why); blocked = true; blockWhy = ao.why; }
+      else {
+        push("pass", "Response: origin allowed", ao.why);
+        if (credentialed) {
+          if (!res.acac || res.acac.trim().toLowerCase() !== "true") {
+            var cw2 = "The request is credentialed but Access-Control-Allow-Credentials is " + (res.acac == null ? "absent" : "'" + res.acac + "'") + " on the actual response. It must be exactly 'true' or the response is blocked.";
+            push("fail", "Response: credentials not allowed", cw2); blocked = true; blockWhy = cw2;
+          } else {
+            push("pass", "Response: credentials allowed", "Access-Control-Allow-Credentials is 'true' on the actual response.");
+          }
+        }
+      }
+    }
+
+    // Non-blocking warnings
+    if (!blocked) {
+      // Vary: Origin when reflecting a specific origin
+      if (res.acao && res.acao.trim() !== "*" && res.acao.trim() === req.origin) {
+        var vary = listLower(res.vary);
+        if (vary.indexOf("origin") === -1) {
+          push("warnstep", "Caution: missing Vary: Origin", "The allow-origin echoes the request origin but there is no Vary: Origin. A shared cache may serve this origin's allow header to a different origin. Add Vary: Origin.");
+        }
+      }
+      // Expose-headers note
+      if (res.aceh && res.aceh.trim() === "*" && credentialed) {
+        push("warnstep", "Note: Expose-Headers '*' ignored", "Access-Control-Expose-Headers is '*', but with credentials the wildcard is ignored. JavaScript will only read the safelisted response headers unless each is named.");
+      }
+    }
+
+    var allowed = !blocked;
+    var statusClass, statusText, summaryHtml;
+    if (allowed) {
+      statusClass = "ok";
+      statusText = pre ? "Allowed (preflight + request pass)" : "Allowed (simple request)";
+      summaryHtml = "The browser would <em>allow</em> your JavaScript to read this response.";
+    } else {
+      statusClass = "over";
+      statusText = "Blocked by CORS";
+      summaryHtml = "The browser would <em>block</em> this. " + escapeHtml(blockWhy);
+    }
+
+    return {
+      allowed: allowed, preflight: pre, credentialed: credentialed,
+      blockedReason: blocked ? blockWhy : null,
+      steps: steps, statusClass: statusClass, statusText: statusText, summaryHtml: summaryHtml,
+      request: req, response: res
+    };
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  // ---------- presets ----------
+  var PRESETS = [
+    {
+      label: "json POST, wildcard + Authorization (blocked)",
+      req: "POST https://api.example.com/v1/orders\nOrigin: https://app.example.com\nContent-Type: application/json\nAuthorization: Bearer abc123\ncredentials: include",
+      res: "Access-Control-Allow-Origin: *\nAccess-Control-Allow-Methods: POST, GET, OPTIONS\nAccess-Control-Allow-Headers: Content-Type"
+    },
+    {
+      label: "same request, fixed (allowed)",
+      req: "POST https://api.example.com/v1/orders\nOrigin: https://app.example.com\nContent-Type: application/json\nAuthorization: Bearer abc123\ncredentials: include",
+      res: "Access-Control-Allow-Origin: https://app.example.com\nAccess-Control-Allow-Credentials: true\nAccess-Control-Allow-Methods: POST, GET, OPTIONS\nAccess-Control-Allow-Headers: Content-Type, Authorization\nVary: Origin"
+    },
+    {
+      label: "simple GET, no credentials (allowed)",
+      req: "GET https://cdn.example.com/data.json\nOrigin: https://app.example.com",
+      res: "Access-Control-Allow-Origin: *"
+    },
+    {
+      label: "json POST, no credentials, wildcard (allowed)",
+      req: "POST https://api.example.com/track\nOrigin: https://app.example.com\nContent-Type: application/json",
+      res: "Access-Control-Allow-Origin: *\nAccess-Control-Allow-Methods: *\nAccess-Control-Allow-Headers: *"
+    },
+    {
+      label: "DELETE, method missing (blocked)",
+      req: "DELETE https://api.example.com/v1/orders/42\nOrigin: https://app.example.com",
+      res: "Access-Control-Allow-Origin: https://app.example.com\nAccess-Control-Allow-Methods: GET, POST"
+    },
+    {
+      label: "credentials but no ACAC (blocked)",
+      req: "GET https://api.example.com/me\nOrigin: https://app.example.com\ncredentials: include",
+      res: "Access-Control-Allow-Origin: https://app.example.com"
+    },
+    {
+      label: "wrong origin echoed (blocked)",
+      req: "GET https://api.example.com/data\nOrigin: https://evil.example.com",
+      res: "Access-Control-Allow-Origin: https://app.example.com"
+    },
+    {
+      label: "custom header, reflected origin, no Vary (caution)",
+      req: "GET https://api.example.com/data\nOrigin: https://app.example.com\nX-Request-Id: 7\nAccess-Control-Request-With: fetch",
+      res: "Access-Control-Allow-Origin: https://app.example.com\nAccess-Control-Allow-Headers: X-Request-Id, Access-Control-Request-With"
+    }
+  ];
+
+  // ---------- DOM wiring ----------
+  var reqEl = document.getElementById("req");
+  var resEl = document.getElementById("res");
+  var statusEl = document.getElementById("status");
+  var summaryEl = document.getElementById("summary");
+  var stepsEl = document.getElementById("steps");
+  var presetsEl = document.getElementById("presets");
+
+  function render() {
+    var out = analyze(reqEl.value, resEl.value);
+    statusEl.className = "status " + out.statusClass;
+    statusEl.textContent = out.statusText;
+    summaryEl.innerHTML = out.summaryHtml;
+    var html = "";
+    for (var i = 0; i < out.steps.length; i++) {
+      var s = out.steps[i];
+      html += "<li class=\"" + s.state + "\"><span class=\"head\">" + escapeHtml(s.head) + "</span><span class=\"why\">" + escapeHtml(s.why) + "</span></li>";
+    }
+    stepsEl.innerHTML = html;
+  }
+
+  function buildPresets() {
+    var html = "";
+    for (var i = 0; i < PRESETS.length; i++) {
+      html += "<button type=\"button\" data-i=\"" + i + "\">" + escapeHtml(PRESETS[i].label) + "</button>";
+    }
+    presetsEl.innerHTML = html;
+  }
+
+  // ---------- url-hash state ----------
+  function loadFromHash() {
+    if (!location.hash) return false;
+    try {
+      var json = decodeURIComponent(escape(atob(location.hash.slice(1))));
+      var st = JSON.parse(json);
+      if (st && typeof st.q === "string" && typeof st.s === "string") {
+        reqEl.value = st.q; resEl.value = st.s; return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+  function saveToHash() {
+    try {
+      var json = JSON.stringify({ q: reqEl.value, s: resEl.value });
+      var enc = btoa(unescape(encodeURIComponent(json)));
+      if (("#" + enc) !== location.hash) {
+        history.replaceState(null, "", "#" + enc);
+      }
+    } catch (_) {}
+  }
+
+  loadFromHash();
+  buildPresets();
+
+  reqEl.addEventListener("input", function () { render(); saveToHash(); });
+  resEl.addEventListener("input", function () { render(); saveToHash(); });
+  presetsEl.addEventListener("click", function (e) {
+    var t = e.target;
+    if (t && t.tagName === "BUTTON" && t.dataset.i != null) {
+      var p = PRESETS[+t.dataset.i];
+      reqEl.value = p.req; resEl.value = p.res;
+      render(); saveToHash();
+    }
+  });
+
+  render();
+
+  // expose for offline testing
+  if (typeof globalThis !== "undefined") {
+    globalThis.__CORS = { analyze: analyze, parseRequest: parseRequest, parseResponse: parseResponse, needsPreflight: needsPreflight, checkOrigin: checkOrigin, nonSafelistedHeaders: nonSafelistedHeaders };
+  }
+})();
+</script>
+
+</body>
+</html>
